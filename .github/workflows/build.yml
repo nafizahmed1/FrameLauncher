@@ -9,7 +9,6 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - name: Download Josefin Slab Font
         run: |
           mkdir -p app/src/main/res/font
