@@ -9,11 +9,16 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-      - name: Download Josefin Slab Font
+      - name: Get Josefin Slab Font
         run: |
-          mkdir -p app/src/main/res/font
-          FONT_URL=$(curl -s "https://googleapis.com" | grep -o 'https://[^)]*\.ttf' | head -n 1)
-          curl -fL "$FONT_URL" -o app/src/main/res/font/josefin_slab.ttf
+          mkdir -p app/src/main/res/font /tmp/gfonts
+          cd /tmp/gfonts
+          git init
+          git remote add origin https://github.com
+          git config core.sparseCheckout true
+          echo "ofl/josefinslab/*" >> .git/info/sparse-checkout
+          git pull --depth=1 origin main
+          cp ofl/josefinslab/*.ttf "$GITHUB_WORKSPACE/app/src/main/res/font/josefin_slab.ttf"
       - name: Generate Gradle Wrapper & Build APK
         run: |
           gradle wrapper --gradle-version 8.5
