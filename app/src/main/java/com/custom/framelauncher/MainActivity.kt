@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.media.tv.TvContract
+import android.media.tv.TvInputInfo
 import android.media.tv.TvInputManager
 import android.os.Bundle
 import android.os.Environment
@@ -175,7 +176,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun applyThemeColors() {
-        val bgHex = if (isDarkMode) "#19202D" else "#E6DFD2"
+        val bgHex = if (isDarkMode) "#19202D" else "#9E9589"
         val fgHex = if (isDarkMode) "#E6DFD2" else "#19202D"
         val frameHex = if (isDarkMode) "#E6DFD2" else "#FFFFFF"
         val dockHex = if (isDarkMode) "#99242D3D" else "#99FFFFFF"
@@ -208,13 +209,22 @@ class MainActivity : AppCompatActivity() {
     private fun switchHdmiInput(hdmiNumber: Int) {
         try {
             val tvManager = getSystemService(Context.TV_INPUT_SERVICE) as TvInputManager
-            val hdmiInputs = tvManager.tvInputList.filter { it.isPassthroughInput }
-            val targetInput = hdmiInputs.firstOrNull {
-                val label = it.loadLabel(this).toString()
-                label.contains("HDMI $hdmiNumber", ignoreCase = true) ||
-                label.contains("HDMI$hdmiNumber", ignoreCase = true) ||
-                it.id.contains("HW${hdmiNumber + 4}", ignoreCase = true)
-            } ?: hdmiInputs.getOrNull(hdmiNumber - 1)
+            val allPassthrough = tvManager.tvInputList.filter { it.isPassthroughInput }
+            val hdmiOnly = allPassthrough.filter { it.type == TvInputInfo.TYPE_HDMI }
+                .sortedBy { it.id }
+            val searchPool = hdmiOnly.ifEmpty { allPassthrough }
+
+            val targetInput = searchPool.firstOrNull { input ->
+                val label = input.loadLabel(this).toString()
+                val customLabel = input.loadCustomLabel(this)?.toString() ?: ""
+                val combined = "$label $customLabel"
+                combined.contains("HDMI $hdmiNumber", ignoreCase = true) ||
+                combined.contains("HDMI$hdmiNumber", ignoreCase = true) ||
+                (hdmiNumber == 1 && combined.contains("PS5", ignoreCase = true)) ||
+                (hdmiNumber == 2 && combined.contains("PS4", ignoreCase = true))
+            } ?: searchPool.firstOrNull {
+                it.id.endsWith("HW${hdmiNumber + 1}", ignoreCase = true)
+            } ?: searchPool.getOrNull(hdmiNumber - 1)
 
             if (targetInput != null) {
                 val uri = TvContract.buildChannelUriForPassthroughInput(targetInput.id)
