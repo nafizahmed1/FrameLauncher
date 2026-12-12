@@ -5,7 +5,7 @@
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#E6DFD2">
+    android:background="#9E9589">
 
     <LinearLayout
         android:id="@+id/topBar"
@@ -59,7 +59,7 @@
         android:background="#FFFFFF"
         android:padding="2.5dp"
         app:layout_constraintHeight_percent="0.765"
-        app:layout_constraintDimensionRatio="16:9"
+        app:layout_constraintDimensionRatio="4:3"
         app:layout_constraintTop_toBottomOf="@id/topBar"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintEnd_toEndOf="parent">
@@ -68,7 +68,7 @@
             android:id="@+id/slideshowImage"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="#E6DFD2"
+            android:background="#9E9589"
             android:scaleType="fitCenter" />
     </FrameLayout>
 
