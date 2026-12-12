@@ -12,7 +12,8 @@ jobs:
       - name: Download Josefin Slab Font
         run: |
           mkdir -p app/src/main/res/font
-          curl -fL "https://githubusercontent.com" -o app/src/main/res/font/josefin_slab.ttf
+          FONT_URL=$(curl -s "https://googleapis.com" | grep -o 'https://[^)]*\.ttf' | head -n 1)
+          curl -fL "$FONT_URL" -o app/src/main/res/font/josefin_slab.ttf
       - name: Generate Gradle Wrapper & Build APK
         run: |
           gradle wrapper --gradle-version 8.5
