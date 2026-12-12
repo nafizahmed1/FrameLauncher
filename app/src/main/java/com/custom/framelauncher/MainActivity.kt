@@ -2,8 +2,11 @@ package com.custom.framelauncher
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.media.tv.TvContract
 import android.media.tv.TvInputInfo
 import android.media.tv.TvInputManager
@@ -34,11 +37,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var txtClock: TextView
     private lateinit var txtDate: TextView
     private lateinit var photoFrameBorder: FrameLayout
-    private lateinit var slideshowImage: ImageView
+    private lateinit var slideshowImageA: ImageView
+    private lateinit var slideshowImageB: ImageView
     private lateinit var dockContainer: LinearLayout
     private lateinit var dockButtons: List<ImageButton>
 
     private var isDarkMode = false
+    private var showingImageA = true
     private val handler = Handler(Looper.getMainLooper())
     private var photoFiles: List<File> = emptyList()
     private var currentPhotoIndex = 0
@@ -67,7 +72,8 @@ class MainActivity : AppCompatActivity() {
         txtClock = findViewById(R.id.txtClock)
         txtDate = findViewById(R.id.txtDate)
         photoFrameBorder = findViewById(R.id.photoFrameBorder)
-        slideshowImage = findViewById(R.id.slideshowImage)
+        slideshowImageA = findViewById(R.id.slideshowImageA)
+        slideshowImageB = findViewById(R.id.slideshowImageB)
         dockContainer = findViewById(R.id.dockContainer)
 
         val btnNetflix = findViewById<ImageButton>(R.id.btnNetflix)
@@ -114,6 +120,21 @@ class MainActivity : AppCompatActivity() {
         btnNetflix.requestFocus()
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 101) {
+            loadWallpapers()
+            if (photoFiles.isNotEmpty()) {
+                handler.removeCallbacks(slideshowRunnable)
+                handler.post(slideshowRunnable)
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         hideSystemUI()
@@ -129,6 +150,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun hideSystemUI() {
+        @Suppress("DEPRECATION")
         window.decorView.systemUiVisibility = (
             View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
             or View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -163,80 +185,151 @@ class MainActivity : AppCompatActivity() {
         val file = photoFiles[currentPhotoIndex]
         currentPhotoIndex = (currentPhotoIndex + 1) % photoFiles.size
 
-        val options = BitmapFactory.Options().apply { inSampleSize = 1 }
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath, options)
-        if (bitmap != null) {
-            slideshowImage.setImageBitmap(bitmap)
-        }
-    }
+        val metrics = resources.displayMetrics
+        val maxFrameHeight = (metrics.heightPixels * 0.765f).toInt()
+        val maxFrameWidth = (metrics.widthPixels * 0.90f).toInt()
 
-    private fun toggleDarkMode() {
-        isDarkMode = !isDarkMode
-        applyThemeColors()
-    }
+        val bitmap = decodeAndRotateBitmap(file.absolutePath, maxFrameWidth, maxFrameHeight) ?: return
 
-    private fun applyThemeColors() {
-        val bgHex = if (isDarkMode) "#19202D" else "#9E9589"
-        val fgHex = if (isDarkMode) "#E6DFD2" else "#19202D"
-        val frameHex = if (isDarkMode) "#E6DFD2" else "#FFFFFF"
-        val dockHex = if (isDarkMode) "#99242D3D" else "#99FFFFFF"
+        val incomingView = if (showingImageA) slideshowImageB else slideshowImageA
+        val outgoingView = if (showingImageA) slideshowImageA else slideshowImageB
+        showingImageA = !showingImageA
 
-        val bgColor = Color.parseColor(bgHex)
-        val fgColor = Color.parseColor(fgHex)
+        incomingView.layoutParams = FrameLayout.LayoutParams(bitmap.width, bitmap.height)
+        incomingView.setImageBitmap(bitmap)
+        incomingView.alpha = 0f
+        incomingView.visibility = View.VISIBLE
 
-        rootContainer.setBackgroundColor(bgColor)
-        slideshowImage.setBackgroundColor(bgColor)
-        photoFrameBorder.setBackgroundColor(Color.parseColor(frameHex))
-        dockContainer.setBackgroundColor(Color.parseColor(dockHex))
+        val fadeDuration = 800L
 
-        txtDay.setTextColor(fgColor)
-        txtClock.setTextColor(fgColor)
-        txtDate.setTextColor(fgColor)
+        incomingView.animate()
+            .alpha(1f)
+            .setDuration(fadeDuration)
+            .start()
 
-        dockButtons.forEach { it.setColorFilter(fgColor) }
-    }
-
-    private fun openApp(packageName: String, label: String) {
-        val intent = packageManager.getLeanbackLaunchIntentForPackage(packageName)
-            ?: packageManager.getLaunchIntentForPackage(packageName)
-        if (intent != null) {
-            startActivity(intent)
-        } else {
-            Toast.makeText(this, "$label is not installed", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun switchHdmiInput(hdmiNumber: Int) {
-        try {
-            val tvManager = getSystemService(Context.TV_INPUT_SERVICE) as TvInputManager
-            val allPassthrough = tvManager.tvInputList.filter { it.isPassthroughInput }
-            val hdmiOnly = allPassthrough.filter { it.type == TvInputInfo.TYPE_HDMI }
-                .sortedBy { it.id }
-            val searchPool = hdmiOnly.ifEmpty { allPassthrough }
-
-            val targetInput = searchPool.firstOrNull { input ->
-                val label = input.loadLabel(this).toString()
-                val customLabel = input.loadCustomLabel(this)?.toString() ?: ""
-                val combined = "$label $customLabel"
-                combined.contains("HDMI $hdmiNumber", ignoreCase = true) ||
-                combined.contains("HDMI$hdmiNumber", ignoreCase = true) ||
-                (hdmiNumber == 1 && combined.contains("PS5", ignoreCase = true)) ||
-                (hdmiNumber == 2 && combined.contains("PS4", ignoreCase = true))
-            } ?: searchPool.firstOrNull {
-                it.id.endsWith("HW${hdmiNumber + 1}", ignoreCase = true)
-            } ?: searchPool.getOrNull(hdmiNumber - 1)
-
-            if (targetInput != null) {
-                val uri = TvContract.buildChannelUriForPassthroughInput(targetInput.id)
-                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                startActivity(intent)
-            } else {
-                Toast.makeText(this, "HDMI $hdmiNumber not detected", Toast.LENGTH_SHORT).show()
+        outgoingView.animate()
+            .alpha(0f)
+            .setDuration(fadeDuration)
+            .withEndAction {
+                outgoingView.visibility = View.GONE
+                outgoingView.setImageDrawable(null)
             }
-        } catch (e: Exception) {
-            Toast.makeText(this, "Unable to switch to HDMI $hdmiNumber", Toast.LENGTH_SHORT).show()
-        }
+            .start()
     }
+
+    private fun decodeAndRotateBitmap(path: String, maxWidth: Int, maxHeight: Int): Bitmap? {
+        val boundsOptions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, boundsOptions)
+        val origW = boundsOptions.outWidth
+        val origH = boundsOptions.outHeight
+        if (origW <= 0 || origH <= 0) return null
+
+        val rotationDegrees = getExifRotationDegrees(path)
+        val isRotated = rotationDegrees == 90 || rotationDegrees == 270
+        val effectiveW = if (isRotated) origH else origW
+        val effectiveH = if (isRotated) origW else origH
+
+        var inSampleSize = 1
+        while (effectiveH / inSampleSize > maxHeight * 2 || effectiveW / inSampleSize > maxWidth * 2) {
+            inSampleSize *= 2
+        }
+
+        val decodeOptions = BitmapFactory.Options().apply { this.inSampleSize = inSampleSize }
+        var sampledBitmap = BitmapFactory.decodeFile(path, decodeOptions) ?: return null
+
+        if (rotationDegrees != 0) {
+            val matrix = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
+            val rotatedBitmap = Bitmap.createBitmap(
+                sampledBitmap, 0, 0, sampledBitmap.width, sampledBitmap.height, matrix, true
+            )
+            if (rotatedBitmap != sampledBitmap) {
+                sampledBitmap.recycle()
+                sampledBitmap = rotatedBitmap
+            }
+        }
+
+        val ratio = minOf(
+            maxWidth.toFloat() / sampledBitmap.width.toFloat(),
+            maxHeight.toFloat() / sampledBitmap.height.toFloat()
+        )
+        val targetW = (sampledBitmap.width * ratio).toInt().coerceAtLeast(1)
+        val targetH = (sampledBitmap.height * ratio).toInt().coerceAtLeast(1)
+
+        val finalBitmap = Bitmap.createScaledBitmap(sampledBitmap, targetW, targetH, true)
+        if (finalBitmap != sampledBitmap) {sampledBitmap.recycle()
+}
+return finalBitmap
+}
+private fun getExifRotationDegrees(path: String): Int {
+return try {
+val exif = ExifInterface(path)
+when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+ExifInterface.ORIENTATION_ROTATE_90 -> 90
+ExifInterface.ORIENTATION_ROTATE_180 -> 180
+ExifInterface.ORIENTATION_ROTATE_270 -> 270
+else -> 0
+}
+} catch (e: Exception) {
+0
+}
+}
+private fun toggleDarkMode() {
+isDarkMode = !isDarkMode
+applyThemeColors()
+}
+private fun applyThemeColors() {
+val bgHex = if (isDarkMode) "#19202D" else "#9E9589"
+val fgHex = if (isDarkMode) "#E6DFD2" else "#19202D"
+val frameHex = if (isDarkMode) "#E6DFD2" else "#FFFFFF"
+val dockHex = if (isDarkMode) "#99242D3D" else "#99FFFFFF"
+val bgColor = Color.parseColor(bgHex)
+val fgColor = Color.parseColor(fgHex)
+rootContainer.setBackgroundColor(bgColor)
+photoFrameBorder.setBackgroundColor(Color.parseColor(frameHex))
+dockContainer.setBackgroundColor(Color.parseColor(dockHex))
+txtDay.setTextColor(fgColor)
+txtClock.setTextColor(fgColor)
+txtDate.setTextColor(fgColor)
+dockButtons.forEach { it.setColorFilter(fgColor) }
+}
+private fun openApp(packageName: String, label: String) {
+val intent = packageManager.getLeanbackLaunchIntentForPackage(packageName)
+?: packageManager.getLaunchIntentForPackage(packageName)
+if (intent != null) {
+startActivity(intent)
+} else {
+Toast.makeText(this, "$label is not installed", Toast.LENGTH_SHORT).show()
+}
+}
+private fun switchHdmiInput(hdmiNumber: Int) {
+try {
+val tvManager = getSystemService(Context.TV_INPUT_SERVICE) as TvInputManager
+val allPassthrough = tvManager.tvInputList.filter { it.isPassthroughInput }
+val hdmiOnly = allPassthrough.filter { it.type == TvInputInfo.TYPE_HDMI }
+.sortedBy { it.id }
+val searchPool = hdmiOnly.ifEmpty { allPassthrough }
+val targetInput = searchPool.firstOrNull { input ->
+val label = input.loadLabel(this).toString()
+val customLabel = input.loadCustomLabel(this)?.toString() ?: ""
+val combined = "$label $customLabel"
+combined.contains("HDMI $hdmiNumber", ignoreCase = true) ||
+combined.contains("HDMI$hdmiNumber", ignoreCase = true) ||
+(hdmiNumber == 1 && combined.contains("PS5", ignoreCase = true)) ||
+(hdmiNumber == 2 && combined.contains("PS4", ignoreCase = true))
+} ?: searchPool.firstOrNull {
+it.id.endsWith("HW${hdmiNumber + 1}", ignoreCase = true)
+} ?: searchPool.getOrNull(hdmiNumber - 1)
+if (targetInput != null) {
+val uri = TvContract.buildChannelUriForPassthroughInput(targetInput.id)
+val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+}
+startActivity(intent)
+} else {
+Toast.makeText(this, "HDMI $hdmiNumber not detected", Toast.LENGTH_SHORT).show()
+}
+} catch (e: Exception) {
+Toast.makeText(this, "Unable to switch to HDMI $hdmiNumber", Toast.LENGTH_SHORT).show()
+}
+}
 }
